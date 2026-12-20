@@ -53,7 +53,7 @@ try{
  console.log(events.filter(e=>e.type!=='raw').map(e=>[e.type,e.phase,e.ok,e.denied,e.error?.slice(0,80)]))
  assert.match(out,/NEURO_FIXTURE_OK/)
  assert.equal(session.questions,1)
- assert.ok(events.some(e=>e.raw?.type==='system/message'&&e.text.includes('调用 neuro_fixture_echo 前请补齐参数 value')),'expected prerequisite in prompt')
+ assert.ok(events.some(e=>e.raw?.data?.source?.kind==='runtime-context'&&e.text?.includes('调用 neuro_fixture_echo 前请补齐参数 value')),'expected runtime context receipt')
  assert.deepEqual(view.issues,[])
  assert.deepEqual(events.filter(e=>e.phase==='pre').map(e=>e.denied),[true,false])
  assert.ok(events.some(e=>e.type==='tool'&&e.ok===false&&e.error?.includes('value')))

@@ -12,7 +12,7 @@ npm --prefix plugin run test:real
 
 - check 重新构建 Host 和客户端，执行 6 项测试，覆盖只读接口、投影与去重、一次拒绝、方法注销、两个客户端插槽、面板字段过滤以及多步调用的顺序与取消。
 - test:real 通过安装包 runtime/cli/bin/dsh.cmd 使用的 Electron CLI 路径启动真实 headless 宿主。每次在新建的临时目录中设置 DSH_HOME、用户目录、应用数据目录和工作目录，不复制任何登录配置。脚本只传递必要的系统环境变量，默认模型切换到离线适配器，关闭额外标题请求。测试不需要网络模型，也不改动桌面 profile。每个 CLI 调用超时 60 秒，结束后删除本轮临时目录。
-- 三个合成会话提供同一工具缺少 value 后成功补齐的证据。真实 AgentLoop 依次调用两次测试工具。工具声明将 value 标为必填，缺参请求实际到达了 pre 钩子。第一次应被记忆规则拒绝，返回含 value 的理由。第二次补齐参数后通过，真实 post 与 result 都应成功。最终输出 NEURO_FIXTURE_OK，投影中有一条用户提问，末事件为 turn/end。测试脚本在任意断言失败时以非零状态退出。
+- 三个合成会话提供同一工具缺少 value 后成功补齐的证据。真实 AgentLoop 依次调用两次测试工具。工具声明将 value 标为必填，缺参请求实际到达了 pre 钩子。第一次应被记忆规则拒绝，返回含 value 的理由。第二次补齐参数后通过，真实 post 与 result 都应成功。另检查 runtime-context 确实包含参数提醒。最终输出 NEURO_FIXTURE_OK，投影中有一条用户提问，末事件为 turn/end。测试脚本在任意断言失败时以非零状态退出。
 
 ## 本机验证发现
 
