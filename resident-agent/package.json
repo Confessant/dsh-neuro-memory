@@ -1,0 +1,18 @@
+{
+  "name": "resident-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Independent, always-on reflection agent for the neuro-memory plugin (own heartbeat, own model session, own versioned handbook).",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node agent.mjs run",
+    "once": "node agent.mjs once",
+    "status": "node agent.mjs status",
+    "wake": "node agent.mjs wake",
+    "stop": "node agent.mjs stop",
+    "test": "node --test test/collector.test.mjs test/playbook.test.mjs test/dsh-runner.test.mjs test/engine.test.mjs test/process.test.mjs"
+  }
+}

@@ -1,0 +1,14 @@
+# local data, credentials and runtime artifacts — never commit
+**/data/
+**/evidence/
+**/node_modules/
+**/.env
+**/*.credentials*
+**/.credentials.yaml
+**/snapshot*.json
+**/heartbeat.json
+**/resident-agent.lock
+**/*.log
+**/__pycache__/
+.DS_Store
+Thumbs.db

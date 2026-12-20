@@ -1,0 +1,276 @@
+/* 经验定级台 — 安静网格（Linear × Attio 排版 + Stripe 数字纪律 + Vercel Geist 表格规范）。
+   颜色只取宿主既有 --dsw-alias-* 主题 token 或它们的 color-mix；主题色只用于级别徽标与错误状态。
+   无按钮、无工具栏、无装饰动画；行内正文黑白灰，细线、留白、字重和对齐承担层级。 */
+.mg-console {
+  --mg-ink: var(--dsw-alias-label-primary);
+  --mg-muted: var(--dsw-alias-label-secondary);
+  --mg-faint: var(--dsw-alias-label-tertiary);
+  --mg-card: var(--dsw-alias-bg-layer-1);
+  --mg-line: color-mix(in srgb, var(--dsw-alias-border-l2) 68%, transparent);
+  --mg-rule: color-mix(in srgb, var(--dsw-alias-border-l2) 88%, transparent);
+  --mg-hover: color-mix(in srgb, var(--dsw-alias-label-primary) 2.8%, transparent);
+  --mg-error: var(--dsw-alias-state-error-primary);
+  --mg-warn-label: var(--dsw-alias-state-warn-label);
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--dsw-alias-bg-base);
+  color: var(--mg-ink);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+.mg-console,
+.mg-console *,
+.mg-console *::before,
+.mg-console *::after { box-sizing: border-box; }
+.mg-console ::selection { background: color-mix(in srgb, var(--dsw-alias-label-primary) 12%, transparent); }
+
+/* 级别色：限制级暖红橙、添加记忆级蓝灰、提示词级绿、TS 方法级紫靛、不收束/未知中性灰。 */
+.mg-tone-restrict { --mg-c: color-mix(in srgb, var(--dsw-alias-state-error-primary) 72%, var(--dsw-alias-state-warn-primary)); }
+.mg-tone-remember { --mg-c: color-mix(in srgb, var(--dsw-alias-state-business-primary) 55%, var(--dsw-alias-label-tertiary)); }
+.mg-tone-prompt { --mg-c: var(--dsw-alias-state-success-primary); }
+.mg-tone-method { --mg-c: var(--dsw-alias-state-done-primary); }
+.mg-tone-neutral { --mg-c: var(--dsw-alias-label-tertiary); }
+
+/* 小圆点 + 浅底状态徽标；正文颜色是级别色向主题正文墨色收拢，亮/暗主题都保持可读。 */
+.mg-chip {
+  display: inline-flex; align-items: center; gap: 5px; flex: none;
+  padding: 2px 7px 2px 6px; border: 0; border-radius: 6px;
+  color: color-mix(in srgb, var(--mg-c, var(--mg-faint)) 62%, var(--mg-ink));
+  background: color-mix(in srgb, var(--mg-c, var(--mg-faint)) 10%, transparent);
+  font-size: 11px; font-weight: 600; line-height: 1.45; letter-spacing: .01em;
+  white-space: nowrap;
+}
+.mg-chip::before {
+  content: ''; flex: none; width: 5px; height: 5px; border-radius: 50%;
+  background: var(--mg-c, var(--mg-faint));
+}
+
+/* 外壳：只保留标题 / 一句副标题 / 一张表 / 底部口径与状态。 */
+.mg-shell {
+  width: 100%; max-width: 1320px; min-height: 100%; margin: 0 auto;
+  display: flex; flex-direction: column;
+}
+.mg-ledger-shell {
+  padding: calc(32px + var(--dsh-frame-top-clearance, 0px)) clamp(20px, 3vw, 44px) 28px;
+}
+.mg-main { flex: 1; min-width: 0; }
+
+.mg-ledger-head { display: flex; flex-direction: column; gap: 6px; margin-bottom: 22px; }
+.mg-ledger-title {
+  margin: 0; color: var(--mg-ink); font-size: 28px; font-weight: 700;
+  line-height: 1.25; letter-spacing: -.03em;
+}
+.mg-ledger-sub { margin: 0; color: var(--mg-muted); font-size: 13px; line-height: 1.6; }
+
+/* 唯一的一张对话列表：几乎看不见的卡片边框，不裁切吸顶表头。 */
+.mg-ledger-card {
+  border: 1px solid var(--mg-rule); border-radius: 14px; background: var(--mg-card);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--dsw-alias-label-primary) 3%, transparent);
+}
+.mg-ledger-scroll { overflow-x: visible; }
+.mg-ledger-table { width: 100%; min-width: 0; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+/* 对话 26% + 四个数字列 30% + 惩罚 24% + 经验 20%。 */
+.mg-ledger-table th:nth-child(1), .mg-ledger-table td:nth-child(1) { width: 26%; }
+.mg-ledger-table th:nth-child(2), .mg-ledger-table td:nth-child(2) { width: 8.6%; }
+.mg-ledger-table th:nth-child(3), .mg-ledger-table td:nth-child(3) { width: 6.2%; }
+.mg-ledger-table th:nth-child(4), .mg-ledger-table td:nth-child(4) { width: 6.8%; }
+.mg-ledger-table th:nth-child(5), .mg-ledger-table td:nth-child(5) { width: 8.4%; }
+.mg-ledger-table th:nth-child(6), .mg-ledger-table td:nth-child(6) { width: 24%; }
+.mg-ledger-table th:nth-child(7), .mg-ledger-table td:nth-child(7) { width: 20%; }
+
+/* 表头：白底、11.5px 弱字、仅一条细底线；不铺灰块，纵向滚动时贴在滚动区顶部。 */
+.mg-ledger-table thead th {
+  position: sticky; top: var(--dsh-frame-top-clearance, 0px); z-index: 3;
+  padding: 13px 10px 11px;
+  border-bottom: 1px solid var(--mg-rule); background: var(--mg-card); background-clip: padding-box;
+  color: var(--mg-muted); text-align: left;
+  font-size: 11.5px; font-weight: 600; line-height: 1.5; letter-spacing: .02em; white-space: nowrap;
+}
+.mg-ledger-table thead th:first-child { padding-left: 22px; border-top-left-radius: 13px; }
+.mg-ledger-table thead th:last-child { padding-right: 22px; border-top-right-radius: 13px; }
+.mg-ledger-table thead th.mg-ledger-th-num { text-align: right; }
+
+/* 行：默认约 64–85px；只有一条极浅底边，hover 整行微灰，无斑马纹、无重阴影。 */
+.mg-ledger-table td {
+  padding: 12px 10px; border-bottom: 1px solid var(--mg-line); vertical-align: top;
+  font-size: 12.5px; line-height: 1.55; overflow-wrap: anywhere;
+}
+.mg-ledger-table td:first-child { padding-left: 22px; }
+.mg-ledger-table td:last-child { padding-right: 22px; }
+.mg-ledger-table tbody .mg-ledger-row:hover > td { background: var(--mg-hover); }
+.mg-ledger-table tbody tr:last-child > td { border-bottom: 0; }
+.mg-ledger-table tbody tr:last-child > td:first-child { border-bottom-left-radius: 13px; }
+.mg-ledger-table tbody tr:last-child > td:last-child { border-bottom-right-radius: 13px; }
+
+/* 对话是每行唯一的主角：15px/600、最多两行省略；元信息退到 11.5px 弱灰单行。 */
+.mg-ledger-name {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+  overflow: hidden; margin: 0 0 2px;
+  color: var(--mg-ink); font-size: 15px; font-weight: 600; line-height: 1.35; letter-spacing: -.01em;
+  overflow-wrap: anywhere;
+}
+.mg-ledger-meta {
+  overflow: hidden; color: var(--mg-muted); font-size: 11.5px; line-height: 1.5;
+  white-space: nowrap; text-overflow: ellipsis;
+}
+
+/* 数字纪律：四列全部右对齐、tabular-nums；主数值 14px/600 深色，单位小一号弱色。 */
+.mg-ledger-metric {
+  text-align: right; white-space: nowrap;
+  font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1;
+}
+.mg-ledger-num {
+  color: var(--mg-ink); font-size: 14px; font-weight: 600; line-height: 1.45;
+  letter-spacing: -.01em; font-variant-numeric: inherit;
+}
+.mg-metric-unit { color: var(--mg-faint); font-size: 11.5px; font-weight: 500; letter-spacing: 0; }
+.mg-ledger-zero {
+  color: var(--mg-faint); font-size: 14px; font-weight: 500; line-height: 1.45;
+  font-variant-numeric: inherit;
+}
+.mg-ledger-zero .mg-metric-unit { font-size: 11.5px; }
+.mg-ledger-redo {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+  overflow: hidden; margin-top: 2px; color: var(--mg-faint);
+  font-size: 11px; font-weight: 400; line-height: 1.45; white-space: normal; overflow-wrap: anywhere;
+}
+.mg-ledger-none { color: var(--mg-faint); font-size: 12.5px; line-height: 1.55; }
+
+/* 右两列：默认只有首要一条（单行省略标题 + 柔和级别徽标）和低调的「另 N 项」入口。 */
+.mg-ledger-findings { min-width: 0; }
+.mg-findings { display: flex; flex-direction: column; align-items: stretch; min-width: 0; }
+.mg-finding { min-width: 0; }
+.mg-finding-primary {
+  display: flex; flex-wrap: wrap; align-items: center;
+  column-gap: 8px; row-gap: 2px;
+}
+.mg-finding-primary > .mg-evidence-trigger {
+  flex: 1 0 100%; min-width: 0; display: block;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.mg-finding-primary > .mg-repeat { order: 2; }
+.mg-finding-primary > .mg-chip { order: 3; }
+.mg-repeat {
+  color: var(--mg-faint); font-size: 11px; font-weight: 500; line-height: 1.45;
+  letter-spacing: .01em; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+
+/* 展开后的其余各项：完整标题可换行，每项仍是可点开只读证据的原文标题，级别徽标不重复堆在折叠态。 */
+.mg-finding-list {
+  display: flex; flex-direction: column; gap: 7px;
+  margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--mg-line);
+}
+.mg-finding-list .mg-finding { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 7px; }
+.mg-finding-list .mg-evidence-trigger {
+  flex: 1 0 100%; min-width: 0; font-size: 12px; line-height: 1.5;
+  white-space: normal; overflow-wrap: anywhere;
+}
+.mg-finding-list .mg-repeat { flex: none; order: 2; }
+.mg-finding-list .mg-chip { order: 3; }
+
+/* 行内文字触发：默认无下划线噪音，hover / 展开才显墨色与细下划线；焦点环用黑白灰。 */
+.mg-evidence-trigger {
+  color: var(--mg-muted); font-size: 12.5px; font-weight: 500; line-height: 1.55;
+  text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px;
+  border-radius: 3px; cursor: pointer;
+}
+.mg-evidence-trigger:hover { color: var(--mg-ink); text-decoration-color: color-mix(in srgb, var(--mg-muted) 55%, transparent); }
+.mg-evidence-trigger.is-open { color: var(--mg-ink); text-decoration-color: color-mix(in srgb, var(--mg-muted) 55%, transparent); }
+.mg-evidence-trigger.is-static { cursor: default; }
+.mg-evidence-trigger:focus-visible { outline: 2px solid color-mix(in srgb, var(--mg-ink) 55%, transparent); outline-offset: 2px; }
+
+.mg-findings-toggle {
+  align-self: flex-start; margin-top: 2px; padding: 1px 0;
+  color: var(--mg-muted); font-size: 11.5px; font-weight: 500; line-height: 1.5;
+  text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--mg-muted) 32%, transparent);
+  text-underline-offset: 3px; border-radius: 3px; cursor: pointer; white-space: nowrap;
+}
+.mg-findings-toggle:hover { color: var(--mg-ink); text-decoration-color: color-mix(in srgb, var(--mg-muted) 65%, transparent); }
+.mg-findings-toggle.is-open { color: var(--mg-muted); text-decoration-color: color-mix(in srgb, var(--mg-muted) 42%, transparent); }
+.mg-findings-toggle:focus-visible { outline: 2px solid color-mix(in srgb, var(--mg-ink) 55%, transparent); outline-offset: 2px; }
+
+/* 紧跟所属会话行的只读证据：整表同宽（colSpan 7），比卡片底色略沉一点，中性色引导线。 */
+.mg-ledger-table .mg-ledger-evidence-row > td {
+  padding: 18px 24px 22px 26px;
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 2.4%, var(--mg-card));
+  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--dsw-alias-label-primary) 16%, transparent);
+}
+.mg-evidence { display: flex; flex-direction: column; gap: 12px; min-width: 0; max-width: 1000px; }
+.mg-evidence-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.mg-evidence-kind {
+  display: inline-flex; align-items: center; padding: 0;
+  background: transparent; color: var(--mg-faint);
+  font-size: 10.5px; font-weight: 600; line-height: 1.6; letter-spacing: .08em; white-space: nowrap;
+}
+.mg-evidence-title { color: var(--mg-ink); font-size: 13.2px; font-weight: 600; line-height: 1.5; }
+.mg-evidence-repeat { color: var(--mg-faint); font-size: 11.5px; line-height: 1.5; white-space: nowrap; }
+.mg-evidence-note { margin: 0; color: var(--mg-muted); font-size: 12px; line-height: 1.65; }
+.mg-evidence-note.is-error { color: var(--mg-error); font-weight: 500; }
+.mg-evidence-body { display: flex; flex-direction: column; gap: 12px; }
+.mg-evidence-section {
+  display: flex; flex-direction: column; gap: 5px; padding-top: 11px;
+  border-top: 1px solid var(--mg-line);
+}
+.mg-evidence-body > .mg-evidence-section:first-child { padding-top: 0; border-top: 0; }
+.mg-evidence-heading {
+  margin: 0; color: var(--mg-faint); font-size: 10.8px; font-weight: 600;
+  line-height: 1.5; letter-spacing: .06em;
+}
+
+.mg-fact {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; min-width: 0;
+  color: var(--mg-ink); font-size: 12.3px; line-height: 1.7;
+}
+.mg-fact-label { flex: none; color: var(--mg-faint); font-size: 11px; font-weight: 600; line-height: 1.7; letter-spacing: .01em; }
+.mg-fact-value { min-width: 0; overflow-wrap: anywhere; }
+.mg-fact-quote { min-width: 0; color: var(--mg-ink); overflow-wrap: anywhere; }
+.mg-plain-list {
+  flex: 1 1 100%; list-style: none; margin: 0; padding: 0;
+  display: flex; flex-direction: column; gap: 2px; min-width: 0;
+  color: var(--mg-ink); font-size: 12.1px; line-height: 1.7; overflow-wrap: anywhere;
+}
+.mg-quotes {
+  flex: 1 1 100%; list-style: none; margin: 2px 0 0; padding: 0;
+  display: flex; flex-direction: column; gap: 6px; min-width: 0;
+}
+.mg-quote {
+  display: flex; flex-direction: column; gap: 2px; padding: 8px 12px;
+  border-left: 2px solid color-mix(in srgb, var(--mg-ink) 14%, transparent);
+  border-radius: 0 6px 6px 0;
+  background: color-mix(in srgb, var(--mg-card) 68%, transparent);
+}
+.mg-quote-meta {
+  color: var(--mg-faint); font-size: 10.8px; line-height: 1.55;
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.mg-quote-text { color: var(--mg-ink); font-size: 12.2px; line-height: 1.7; overflow-wrap: anywhere; }
+.mg-quote-note { color: var(--mg-warn-label); font-size: 10.8px; line-height: 1.5; }
+.mg-history {
+  flex: 1 1 100%; margin: 0; padding-left: 18px;
+  display: flex; flex-direction: column; gap: 2px; min-width: 0;
+  color: var(--mg-ink); font-size: 12px; line-height: 1.7; overflow-wrap: anywhere;
+}
+
+/* 诚实空态 / 连接中 / 暂不可读：安静地待在表内，不填任何假行。 */
+.mg-ledger-table .mg-ledger-state-row td { padding: 0; background: transparent; }
+.mg-ledger-empty { padding: 46px 20px; text-align: center; color: var(--mg-muted); font-size: 12.5px; line-height: 1.6; }
+
+/* 底部策略口径一行与实时状态一行。 */
+.mg-ledger-rule { margin: 14px 2px 0; color: var(--mg-muted); font-size: 11.5px; line-height: 1.65; }
+.mg-ledger-rule strong { color: var(--mg-muted); font-weight: 600; }
+.mg-ledger-foot { margin-top: auto; padding-top: 20px; color: var(--mg-faint); font-size: 11.5px; line-height: 1.5; }
+.mg-ledger-status { font-variant-numeric: tabular-nums; }
+.mg-ledger-foot[data-phase="error"] .mg-ledger-status { color: var(--mg-error); font-weight: 600; }
+
+@media (max-width: 1080px) {
+  .mg-ledger-scroll { overflow-x: auto; border-radius: 13px; }
+  .mg-ledger-table { min-width: 1000px; }
+}
+@media (max-width: 760px) {
+  .mg-ledger-shell { padding-left: 16px; padding-right: 16px; }
+  .mg-ledger-title { font-size: 24px; }
+}

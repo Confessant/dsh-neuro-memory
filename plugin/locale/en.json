@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Experience Grading Desk",
+    "description": "Minimal live read-only console: one list of real conversations comparing dialogue time, issue count, user rebuttals, and rework at comparable workload, with penalty treatment levels and experience consolidation levels. Data comes from real local session records and refreshes read-only every second."
+  }
+}
