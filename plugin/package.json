@@ -1,18 +1,8 @@
 {
-  "name": "@dsh-local/view-917599bf-ffa3-4485-9395-e8f3551ff7b7",
-  "version": "1.0.0",
+  "name": "@local/neuro-memory",
+  "version": "0.1.0",
   "private": true,
-  "description": "DSH 神经感知与记忆进化插件：全量记录真实会话与工具结果，自动定级惩罚点/经验点，调用前回执或单次限制，同任务同规模评估并自动升降级、淘汰与恢复，附极简实时只读控制台；全程无人工审批。",
   "type": "module",
-  "scripts": {
-    "build": "node scripts/build.mjs",
-    "test": "node --test tests/console.test.mjs tests/core/*.test.mjs tests/host/*.test.mjs tests/acceptance/*.test.mjs",
-    "check": "node scripts/build.mjs --check && node --test tests/console.test.mjs tests/core/*.test.mjs tests/host/*.test.mjs tests/acceptance/*.test.mjs",
-    "test:browser": "node tests/acceptance/browser-e2e.mjs",
-    "test:real-dsh": "node tests/acceptance/real-dsh/run-real-dsh.mjs",
-    "deploy:profile": "node scripts/deploy-profile.mjs",
-    "deploy:check": "node scripts/deploy-profile.mjs --check"
-  },
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -22,28 +12,30 @@
   "files": [
     "index.js",
     "client.js",
-    "cordis.patch.yml",
-    "locale/*.json",
     "icon.svg",
-    "README.md",
-    "src",
-    "scripts",
-    "tests"
+    "locale/*.json",
+    "cordis.patch.yml"
   ],
-  "engines": {
-    "dsh": "^0.3.0-rc.4"
-  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
     },
     "client": {
       "platform": "web",
+      "immediately": true,
       "inject": [
-        "@deepseek-ai/dsh-client-locale",
-        "@deepseek-ai/dsh-client-ui-conversation",
-        "@deepseek-ai/dsh-client-ui-renderer"
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-layout"
       ]
     }
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test tests/host.test.mjs",
+    "check": "npm run build && npm test",
+    "test:real": "npm run build && node tests/real-dsh.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
   }
 }

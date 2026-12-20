@@ -1,0 +1,76 @@
+import { join } from 'node:path';
+import { mkdirSync } from 'node:fs';
+import { load, save, handbook } from './state.mjs';
+
+const hour = 3600000;
+export function summarize(snapshot) {
+  const {schema, seq, sessions, rules, methods} = snapshot;
+  if (schema !== 1 || !Number.isSafeInteger(seq) || seq < 0) throw Error('Invalid snapshot');
+  const total = key => sessions.reduce((n, s) => n + (s[key] ?? 0), 0);
+  const failures = total('failures'), successes = total('successes');
+  return {seq, sessions:sessions.length, failures, successes,
+    retries:total('retries'), corrections:total('corrections'),
+    rules:rules.length, methods:methods.length};
+}
+
+export async function tick({dir, read, now=Date.now(), wake=false, rollback=false,
+  reflect, timeout=60000, interval=300000, hourly=16000, daily=64000, reserve=8000}) {
+  mkdirSync(dir, {recursive:true, mode:0o700});
+  const path = join(dir,'state.json'), book = handbook(dir);
+  const state = load(path, {seq:0, charges:[], failures:0, next:0});
+  const finish = status => {
+    save(path, {...state,status});
+    return status;
+  };
+  if (rollback) {
+    book.rollback();
+    return finish('rolled-back');
+  }
+  book.current();
+  if (now < state.next) return state.failures >= 3 ? 'circuit-open' : 'waiting';
+  if (!state.pending) {
+    const sample = summarize(await read());
+    if (sample.seq < state.seq) return finish('source-regressed');
+    if (!wake && sample.seq === state.seq) return finish('idle');
+    state.pending = sample;
+    save(path, state);
+  }
+  const sample = state.pending;
+  const f = sample.failures - (state.previous?.failures ?? 0);
+  const s = sample.successes - (state.previous?.successes ?? 0);
+  const rate = f >= 0 && s >= 0 && f+s >= 3 ? f/(f+s) : null;
+  let timer;
+  try {
+    let review = {summary: 'New successes: '+s+', failures: '+f};
+    if (reflect) {
+      state.charges = state.charges.filter(t => now-t < 24*hour);
+      if ((state.charges.length+1)*reserve > daily ||
+          (state.charges.filter(t => now-t < hour).length+1)*reserve > hourly)
+        return finish('budget');
+      state.charges.push(now);
+      state.next = now + interval;
+      save(path, state);
+      const control = new AbortController();
+      review = await Promise.race([
+        reflect({sample:structuredClone(sample),playbook:book.current(),signal:control.signal,maxTokens:reserve}),
+        new Promise((_,reject) => {
+          timer = setTimeout(() => { control.abort(); reject(Error('timeout')); }, timeout);
+        })
+      ]);
+      if (typeof review?.summary !== 'string' || !review.summary.trim() || review.summary.length > 2000)
+        throw Error('Invalid review');
+    }
+    const reverted = book.evaluate(rate);
+    if (!reverted && review.playbook && rate !== null)
+      book.revise(review.playbook, review.summary.slice(0,500), rate);
+    const journal = join(dir,'journal');
+    mkdirSync(journal, {recursive:true, mode:0o700});
+    save(join(journal, sample.seq+'-'+now+'.json'), {sample,rate,reverted,summary:review.summary});
+    Object.assign(state,{seq:sample.seq, previous:sample, pending:null, failures:0, next:now+interval});
+    return finish(reverted ? 'rolled-back' : 'reviewed');
+  } catch {
+    state.failures++;
+    state.next = now + (state.failures >= 3 ? hour : 30000 * 2**(state.failures-1));
+    return finish('retry');
+  } finally { clearTimeout(timer); }
+}

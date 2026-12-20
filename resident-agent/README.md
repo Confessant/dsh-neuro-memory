@@ -1,3 +1,5 @@
+> **重写版请看 [USAGE.md](USAGE.md)**。下文保留原项目说明。
+
 # resident-agent
 
 独立于 DSH 桌面窗口的常驻反思进程（Windows，Node.js ≥ 20）。它不是 DSH 插件里的定时器，而是一个自己的进程；通过 `run-forever.ps1` wrapper 自启/崩溃拉起。

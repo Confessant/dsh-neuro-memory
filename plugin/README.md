@@ -1,3 +1,5 @@
+> **当前重写版 0.1.0**　运行时入口为 index.js 和 client.js。默认目录为 DSH_HOME 下的 neuro-memory-codex。已在 DSH 0.3.0-rc.4 隔离宿主验证。下文为原版历史说明，旧版脚本、目录与测试数不适用。详见源码内 tests/REAL-DSH.md。
+
 # DSH 神经感知与记忆插件
 
 这是 `dsh-neuro-memory` 的 DSH 插件部分。它订阅真实 DSH Host 的会话/工具事件，在本地运行确定性引擎与极简实时控制台。

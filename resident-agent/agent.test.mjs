@@ -1,0 +1,98 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { tick } from './scheduler.mjs';
+import { hash, handbook } from './state.mjs';
+
+function temp(t) {
+  const dir = mkdtempSync(join(tmpdir(),'neuro-test-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  return dir;
+}
+const sample=(seq,failures=0,successes=0)=>()=>({schema:1,seq,rules:[],methods:[],
+ sessions:[{failures,successes,task:'private',evidence:[{text:'sensitive'}]}]});
+const reflect=()=>({summary:'review',playbook:'proposed revision'});
+
+test('no empty calls, manual wake, cursor survives restart and source regression',async t=>{
+  const dir=temp(t);
+  let calls=0;
+  const opts={dir,read:sample(0),interval:0,reflect(){calls++;return reflect();}};
+  assert.equal(await tick(opts),'idle');
+  assert.equal(await tick({...opts,wake:true}),'reviewed');
+  assert.equal(await tick({...opts,read:sample(1)}),'reviewed');
+  assert.equal(await tick({...opts,read:sample(1)}),'idle');
+  assert.equal(await tick(opts),'source-regressed');
+  assert.equal(calls,2);
+  assert.doesNotMatch(readFileSync(join(dir,'state.json'),'utf8'),/private|sensitive/);
+});
+
+test('pending batches retry with backoff, circuit opens, eventual recovery',async t=>{
+  const dir=temp(t);
+  const opts={dir,read:sample(1),reflect:()=>null,hourly:100000};
+  assert.equal(await tick({...opts,now:0}),'retry');
+  assert.equal(await tick({...opts,now:1000}),'waiting');
+  opts.read=()=>{throw Error('must retry pending batch first');};
+  assert.equal(await tick({...opts,now:30000}),'retry');
+  assert.equal(await tick({...opts,now:90000}),'retry');
+  assert.equal(await tick({...opts,now:91000}),'circuit-open');
+  assert.equal(await tick({...opts,now:3690000,reflect}),'reviewed');
+});
+
+test('timeout aborts model, reservation survives timeout',async t=>{
+  let aborted=false;
+  const opts={dir:temp(t),now:0,read:sample(2),timeout:10,hourly:8000,
+    reflect:({signal})=>new Promise(()=>signal.addEventListener('abort',()=>aborted=true))};
+  assert.equal(await tick(opts),'retry');
+  assert.ok(aborted);
+  assert.equal(await tick({...opts,now:30000}),'budget');
+});
+
+test('worse results or integrity failure revert the playbook',async t=>{
+  const dir=temp(t);
+  const initial=handbook(dir).current();
+  assert.equal(await tick({dir,read:sample(3,0,3),reflect,interval:0}),'reviewed');
+  assert.equal(handbook(dir).current(),'proposed revision');
+  assert.equal(await tick({dir,read:sample(6,2,4),reflect}),'rolled-back');
+  assert.equal(handbook(dir).current(),initial);
+  handbook(dir).revise('next','reason',0);
+  writeFileSync(join(dir,'versions',hash('next')+'.md'),'modified');
+  assert.equal(handbook(dir).current(),initial);
+});
+
+test('read real engine from isolated fixture',async t=>{
+  const {createEngine}=await import('../src/engine.mjs');
+  const dataDir=temp(t), dir=temp(t);
+  await createEngine({dataDir}).record({id:'1',sessionId:'abc',type:'user',
+    text:'test',task:'edit',scale:'small',at:Date.now()});
+  const read=()=>createEngine({dataDir,readOnly:true}).snapshot();
+  assert.equal(await tick({dir,read,interval:0}),'reviewed');
+  assert.equal(await tick({dir,read}),'idle');
+  assert.ok(existsSync(join(dir,'journal')));
+});
+
+test('independent monitor and worker shut down without touching source', async t=>{
+  const {spawn}=await import('node:child_process');
+  const {once}=await import('node:events');
+  const {fileURLToPath}=await import('node:url');
+  const {setTimeout:delay}=await import('node:timers/promises');
+  const {createEngine}=await import('../src/engine.mjs');
+  const dataDir=temp(t),dir=temp(t);
+  await createEngine({dataDir}).record({id:'1',sessionId:'abc',type:'user',
+    text:'offline',task:'edit',scale:'small',at:Date.now()});
+  const env={...process.env,NEURO_DATA_DIR:dataDir,NEURO_RESIDENT_DIR:dir,NEURO_REFLECTOR:''};
+  const script=fileURLToPath(new URL('./agent.mjs',import.meta.url));
+  const child=spawn(process.execPath,[script,'run'],{env,windowsHide:true});
+  const closed=once(child,'close');
+  const timer=setTimeout(()=>child.kill(),15000);
+  try {
+    for(let i=0;i<80 && !existsSync(join(dir,'journal'));i++) await delay(100);
+    const stop=spawn(process.execPath,[script,'stop'],{env,windowsHide:true});
+    assert.equal((await once(stop,'close'))[0],0);
+    assert.equal((await closed)[0],0);
+    assert.equal(JSON.parse(readFileSync(join(dir,'heartbeat.json'),'utf8')).stopped,true);
+    assert.equal(JSON.parse(readFileSync(join(dir,'state.json'),'utf8')).seq,1);
+    assert.equal(createEngine({dataDir,readOnly:true}).snapshot().seq,1);
+  } finally { clearTimeout(timer); if (child.exitCode===null) child.kill(); }
+});

@@ -1,0 +1,1 @@
+{"name":"neuro-memory-codex","private":true,"type":"module","scripts":{"test":"node --test tests/*.test.mjs","build":"npm --prefix plugin run build"},"devDependencies":{"linkedom":"^0.18.15","playwright-core":"^1.66.1"}}
