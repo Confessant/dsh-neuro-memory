@@ -1,4 +1,5 @@
-import json, sqlite3, tempfile, unittest
+import json, sqlite3, tempfile, unittest, subprocess, sys, threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 from compression import zstd
@@ -27,6 +28,60 @@ class TestRescue(unittest.TestCase):
 
     def save(self):
         return rescue.backup(self.src,self.dst)
+
+    def test_racing_first_publications(self):
+        other=self.src.parent/"other"
+        (other/"sessions").mkdir(parents=True)
+        (other/"sessions/session.jsonl").write_bytes(self.plain.read_bytes())
+        barrier=threading.Barrier(2,timeout=10)
+        bind=rescue.bind_source
+        def synchronize(src,dest,*,publish=False):
+            if publish:
+                barrier.wait()
+            return bind(src,dest,publish=publish)
+        with patch.object(rescue,"bind_source",synchronize), ThreadPoolExecutor(2) as pool:
+            jobs={pool.submit(rescue.backup,src,self.dst):src for src in (self.src,other)}
+        winner,=[job for job in jobs if job.exception() is None]
+        loser,=[job for job in jobs if job is not winner]
+        self.assertIsInstance(loser.exception(),ValueError)
+        snap,=self.dst.glob("ok-*")
+        self.assertEqual(Path(rescue.verify(snap)["source"]),jobs[winner].resolve())
+        self.assertEqual(rescue.backup(jobs[winner],self.dst)[0],snap)
+        self.assertFalse(list(self.dst.glob(".pending-*")))
+
+    def test_exit_after_binding_before_snapshot_rename(self):
+        script="""
+import os, rescue, sys
+original=rescue.bind_source
+def interrupted(src,dest,*,publish=False):
+    original(src,dest,publish=publish)
+    if publish:
+        os._exit(47)
+rescue.bind_source=interrupted
+rescue.backup(*sys.argv[1:])
+"""
+        proc=subprocess.run([sys.executable,"-B","-c",script,self.src,self.dst],
+                            cwd=Path(rescue.__file__).parent,timeout=20)
+        self.assertEqual(proc.returncode,47)
+        pending,=self.dst.glob(".pending-*")
+        self.assertFalse(list(self.dst.glob("ok-*")))
+        other=self.src.parent/"other"
+        (other/"sessions").mkdir(parents=True)
+        with self.assertRaises(ValueError):
+            rescue.backup(other,self.dst)
+        self.plain.write_bytes(self.plain.read_bytes()+line({"type":"turn/end"}))
+        snap,warnings=self.save()
+        self.assertFalse(warnings)
+        self.assertTrue(pending.exists())
+        restored=rescue.restore(snap)
+        self.assertEqual((restored/"data/sessions/session.jsonl").read_bytes(),self.plain.read_bytes())
+
+    def test_marker_flush_failure_aborts_publication(self):
+        with patch("rescue.os.fsync",side_effect=OSError("flush failed")):
+            with self.assertRaises(OSError):
+                self.save()
+        self.assertFalse(list(self.dst.iterdir()))
+        rescue.verify(self.save()[0])
 
     def test_multiframe_restore(self):
         out,w=self.save()

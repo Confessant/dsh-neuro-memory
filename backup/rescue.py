@@ -117,6 +117,8 @@ def bind_source(src,dest,*,publish=False):
         # Publish a complete marker without replacing a concurrent first writer.
         with tempfile.NamedTemporaryFile(dir=dest,delete_on_close=False) as temp:
             temp.write(expected.encode("ascii"))
+            temp.flush()
+            os.fsync(temp.fileno())
             temp.close()
             try:
                 if os.name=="nt":
