@@ -33,8 +33,13 @@ export async function tick({dir, read, now=Date.now(), wake=false, rollback=fals
     if (sample.seq < state.seq) return finish('source-regressed');
     if (!wake && sample.seq === state.seq) return finish('idle');
     state.pending = sample;
+    state.pendingModel = Boolean(reflect);
     save(path, state);
   }
+  // A restart in statistics-only mode cannot complete a reserved model review.
+  state.pendingModel ??= state.failures>0 || state.status==='budget';
+  if (!reflect && state.pendingModel) return finish('adapter-unavailable');
+  if (reflect) state.pendingModel=true;
   const sample = state.pending;
   const f = sample.failures - (state.previous?.failures ?? 0);
   const s = sample.successes - (state.previous?.successes ?? 0);
@@ -54,7 +59,7 @@ export async function tick({dir, read, now=Date.now(), wake=false, rollback=fals
       review = await Promise.race([
         reflect({sample:structuredClone(sample),playbook:book.current(),signal:control.signal,maxTokens:reserve}),
         new Promise((_,reject) => {
-          timer = setTimeout(() => { control.abort(); reject(Error('timeout')); }, timeout);
+          timer = setTimeout(() => { reject(Error('timeout')); control.abort(); }, timeout);
         })
       ]);
       if (typeof review?.summary !== 'string' || !review.summary.trim() || review.summary.length > 2000)
@@ -66,7 +71,7 @@ export async function tick({dir, read, now=Date.now(), wake=false, rollback=fals
     const journal = join(dir,'journal');
     mkdirSync(journal, {recursive:true, mode:0o700});
     save(join(journal, sample.seq+'-'+now+'.json'), {sample,rate,reverted,summary:review.summary});
-    Object.assign(state,{seq:sample.seq, previous:sample, pending:null, failures:0, next:now+interval});
+    Object.assign(state,{seq:sample.seq, previous:sample, pending:null, pendingModel:false, failures:0, next:now+interval});
     return finish(reverted ? 'rolled-back' : 'reviewed');
   } catch {
     state.failures++;

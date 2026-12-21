@@ -180,3 +180,31 @@ test('brief owner file sharing violation retries without losing prior state',asy
  assert.equal(load(file).pid,20)
  assert.deepEqual(readdirSync(dir),['owner.json'])
 })
+
+test('uncooperative adapter exits after disconnect with pending review intact',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'worker-ignore-'))
+ const dataDir=join(dir,'input'),adapter=join(dir,'fake.mjs')
+ mkdirSync(dataDir)
+ writeFileSync(adapter,`export function reflect(){
+   process.send('started')
+   return new Promise(()=>setInterval(()=>{},500))
+ }`)
+ const worker=fork(new URL('./worker.mjs',import.meta.url),[],{execArgv:[],windowsHide:true})
+ const done=once(worker,'exit')
+ t.after(async()=>{
+  if(worker.exitCode===null && !worker.signalCode)worker.kill()
+  await done
+  rmSync(dir,{recursive:true,force:true})
+ })
+ const started=once(worker,'message',{signal:AbortSignal.timeout(5000)})
+ worker.send({dir,dataDir,adapter,wake:true,interval:1200000})
+ assert.equal((await started)[0],'started')
+ worker.disconnect()
+ const [code]=await once(worker,'exit',{signal:AbortSignal.timeout(6000)})
+ assert.equal(code,1)
+ const state=load(join(dir,'state.json'))
+ assert.equal(state.charges.length,1)
+ assert.ok(state.pending)
+ assert.equal(state.pendingModel,true)
+ assert.equal(existsSync(join(dir,'journal')),false)
+})

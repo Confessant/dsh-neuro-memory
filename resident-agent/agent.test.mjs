@@ -99,3 +99,46 @@ test('independent monitor and worker shut down without touching source', async t
     assert.equal(createEngine({dataDir,readOnly:true}).snapshot().seq,1);
   } finally { clearTimeout(timer); if (child.exitCode===null) child.kill(); }
 });
+
+test('adapter resolving from abort cannot turn a timeout into success',async t=>{
+  const dir=temp(t)
+  const result=await tick({dir,now:0,read:sample(3,0,3),timeout:15,
+    reflect:({signal})=>new Promise(resolve=>signal.addEventListener('abort',()=>resolve(reflect())))})
+  assert.equal(result,'retry')
+  assert.equal(existsSync(join(dir,'journal')),false)
+  const state=JSON.parse(readFileSync(join(dir,'state.json')))
+  assert.equal(state.seq,0)
+  assert.equal(state.pending.seq,3)
+  assert.equal(state.charges.length,1)
+})
+
+test('pending model review survives offline restart and rolling budget boundaries',async t=>{
+  const dir=temp(t),hour=3600000
+  let calls=0
+  const options={dir,read:sample(4,1,3),timeout:15,interval:0,hourly:8000,daily:16000,
+    reflect:()=>{calls++;return new Promise(()=>{})}}
+  assert.equal(await tick({...options,now:0}),'retry')
+  assert.equal(await tick({...options,reflect:undefined,now:30000}),'adapter-unavailable')
+  const state=()=>JSON.parse(readFileSync(join(dir,'state.json')))
+  assert.equal(state().pending.seq,4)
+  assert.equal(state().seq,0)
+  assert.equal(await tick({...options,now:hour-1}),'budget')
+  assert.equal(await tick({...options,now:hour}),'retry')
+  assert.equal(await tick({...options,now:24*hour-1}),'budget')
+  assert.equal(calls,2)
+  assert.equal(await tick({...options,now:24*hour,reflect}),'reviewed')
+  assert.deepEqual(state().charges,[hour,24*hour])
+  assert.equal(state().pending,null)
+})
+
+test('legacy budget hold remains pending across two offline cycles',async t=>{
+  const dir=temp(t),path=join(dir,'state.json')
+  await tick({dir,read:sample(3),reflect,hourly:0,now:0})
+  const state=JSON.parse(readFileSync(path))
+  delete state.pendingModel
+  writeFileSync(path,JSON.stringify(state))
+  for(const now of [1,2]){
+    assert.equal(await tick({dir,read:sample(5),now}),'adapter-unavailable')
+    assert.equal(JSON.parse(readFileSync(path)).pending.seq,3)
+  }
+})

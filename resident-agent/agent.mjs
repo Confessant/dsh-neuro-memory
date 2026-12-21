@@ -64,9 +64,9 @@ function run() {
     worker.once('error',()=>{ last='worker-error'; });
     worker.once('message', result => {
       last=result;
-      if (wake) wakeRetry=Date.now()+30000;
+      if (wake) wakeRetry=Date.now()+(result==='adapter-unavailable'?intervalMs:30000);
       if (rollback && result==='rolled-back') unlinkSync(file('rollback'));
-      if (!rollback && wake && !['waiting','circuit-open','worker-error','budget'].includes(result))
+      if (!rollback && wake && !['waiting','circuit-open','worker-error','budget','adapter-unavailable'].includes(result))
         unlinkSync(file('wake'));
     });
     worker.once('close',()=>{
