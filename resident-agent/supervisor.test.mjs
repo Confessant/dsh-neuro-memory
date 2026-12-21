@@ -161,3 +161,22 @@ test('child exits between publishing PID and owner, next startup can reclaim',as
  assert.equal(recoverStaleLock(dir),true)
  assert.equal(existsSync(join(dir,'monitor.pid')),false)
 })
+
+test('brief owner file sharing violation retries without losing prior state',async t=>{
+ const {renameSync,readdirSync}=await import('node:fs')
+ const dir=mkdtempSync(join(tmpdir(),'sharing-test-'))
+ t.after(()=>rmSync(dir,{recursive:true,force:true}))
+ const file=join(dir,'owner.json')
+ save(file,{pid:10})
+ let calls=0
+ save(file,{pid:20},(temp,path)=>{
+  assert.equal(load(path).pid,10)
+  if(++calls<4)throw Object.assign(Error(),{code:'EPERM'})
+  renameSync(temp,path)
+ })
+ assert.equal(calls,4)
+ assert.equal(load(file).pid,20)
+ assert.throws(()=>save(file,{pid:30},()=>{throw Object.assign(Error(),{code:'EIO'})}))
+ assert.equal(load(file).pid,20)
+ assert.deepEqual(readdirSync(dir),['owner.json'])
+})

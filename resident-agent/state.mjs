@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, mkdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 
@@ -7,10 +7,20 @@ export function load(path, fallback) {
   try { return JSON.parse(readFileSync(path, 'utf8')); }
   catch (err) { if (err.code === 'ENOENT') return fallback; throw err; }
 }
-export function save(path, obj) {
+export function save(path, obj, publish=renameSync) {
   const temp = path + '.' + randomUUID();
   writeFileSync(temp, JSON.stringify(obj), {flag:'wx', mode:0o600});
-  renameSync(temp, path);
+  // A Windows reader may briefly hold the destination without delete sharing.
+  for(let attempt=0;;attempt++){
+    try {publish(temp,path);return;}
+    catch(error){
+      if(attempt>=6 || !['EPERM','EACCES','EBUSY'].includes(error.code)){
+        try{unlinkSync(temp);}catch{}
+        throw error;
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,5*2**attempt);
+    }
+  }
 }
 
 // Only generated content hashes can select a file. No model-supplied path is used.
