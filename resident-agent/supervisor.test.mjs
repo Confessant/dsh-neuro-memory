@@ -40,3 +40,19 @@ test('only supervised child recovers after crash and stop stays stopped', {timeo
   rmSync(tmp,{recursive:true,force:true,maxRetries:4,retryDelay:200})
  }
 })
+import {recoverStaleLock} from './lock.mjs'
+import {writeFileSync} from 'node:fs'
+test('orphaned lock requires matching heartbeat and both processes absent',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'monitor-lock-'))
+ t.after(()=>rmSync(dir,{recursive:true,force:true}))
+ const lock=join(dir,'monitor.pid')
+ writeFileSync(lock,'300')
+ const gone=()=>{throw Object.assign(Error(),{code:'ESRCH'})}
+ assert.equal(recoverStaleLock(dir,gone),false)
+ save(join(dir,'heartbeat.json'),{pid:300,workerPid:400})
+ assert.equal(recoverStaleLock(dir,p=>{if(p===300)gone()}),false)
+ assert.equal(recoverStaleLock(dir,()=>{}),false)
+ assert.equal(recoverStaleLock(dir,()=>{throw Object.assign(Error(),{code:'EPERM'})}),false)
+ assert.equal(recoverStaleLock(dir,gone),true)
+ assert.equal(existsSync(lock),false)
+})

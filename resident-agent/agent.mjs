@@ -26,9 +26,10 @@ if (cmd === 'status') {
 function run() {
   const lock = file('monitor.pid');
   writeFileSync(lock,String(process.pid),{flag:'wx',mode:0o600});
+  const intervalMs=1200000;
   let worker, next=0, last='starting', stopped=false, wakeRetry=0;
   const heartbeat = () => save(file('heartbeat.json'),{
-    pid:process.pid, at:Date.now(), busy:!!worker,workerPid:worker?.pid,last,stopped
+    pid:process.pid, at:Date.now(), intervalMs, next, model:process.env.NEURO_MODEL||'deepseekfalsh1214', busy:!!worker,workerPid:worker?.pid,last,stopped
   });
   function stop() {
     if (stopped) return;
@@ -50,7 +51,7 @@ function run() {
     if (worker) return;
     const wake = Date.now()>=wakeRetry && existsSync(file('wake')), rollback = existsSync(file('rollback'));
     if (!wake && !rollback && Date.now() < next) return;
-    next=Date.now()+300000;
+    next=Date.now()+intervalMs;
     worker = fork(new URL('./worker.mjs',import.meta.url),[],{
       windowsHide:true, stdio:['ignore','ignore','ignore','ipc'],execArgv:[]
     });
@@ -70,7 +71,7 @@ function run() {
       if (stopped) finish(); else heartbeat();
     });
     heartbeat();
-    worker.send({dir,dataDir,wake,rollback,adapter:NEURO_REFLECTOR && resolve(NEURO_REFLECTOR)});
+    worker.send({dir,dataDir,wake,rollback,interval:intervalMs,adapter:NEURO_REFLECTOR && resolve(NEURO_REFLECTOR)});
   }
   const timer=setInterval(poll,5000);
   process.once('SIGINT',stop);

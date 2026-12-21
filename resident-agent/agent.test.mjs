@@ -91,7 +91,10 @@ test('independent monitor and worker shut down without touching source', async t
     const stop=spawn(process.execPath,[script,'stop'],{env,windowsHide:true});
     assert.equal((await once(stop,'close'))[0],0);
     assert.equal((await closed)[0],0);
-    assert.equal(JSON.parse(readFileSync(join(dir,'heartbeat.json'),'utf8')).stopped,true);
+    const beat=JSON.parse(readFileSync(join(dir,'heartbeat.json'),'utf8'))
+    assert.equal(beat.stopped,true)
+    assert.equal(beat.intervalMs,1200000)
+    assert.equal(JSON.parse(readFileSync(join(dir,'model-status.json'),'utf8')).mode,'offline-statistics')
     assert.equal(JSON.parse(readFileSync(join(dir,'state.json'),'utf8')).seq,1);
     assert.equal(createEngine({dataDir,readOnly:true}).snapshot().seq,1);
   } finally { clearTimeout(timer); if (child.exitCode===null) child.kill(); }

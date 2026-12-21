@@ -1,3 +1,4 @@
+import {recoverStaleLock} from './lock.mjs'
 import {fork} from 'node:child_process'
 import {existsSync,readFileSync,unlinkSync} from 'node:fs'
 import {join} from 'node:path'
@@ -7,12 +8,14 @@ import {load} from './state.mjs'
 if(process.argv.length===4){
  process.env.NEURO_DATA_DIR=process.argv[2]
  process.env.NEURO_RESIDENT_DIR=process.argv[3]
+ process.env.NEURO_MODEL='deepseekfalsh1214'
  delete process.env.NEURO_REFLECTOR
  delete process.env.NEURO_DEEPSEEK_API_KEY
 }
 const dir=process.env.NEURO_RESIDENT_DIR
 if(!dir || !process.env.NEURO_DATA_DIR)throw Error('Missing resident paths')
 const lock=join(dir,'monitor.pid'),beat=join(dir,'heartbeat.json')
+if(process.argv.length===4)recoverStaleLock(dir)
 let running, stopping=false
 function shutdown(){
  stopping=true

@@ -25,7 +25,7 @@ export async function run({sample,playbook,signal,maxTokens},fixture){
   const tmp=(name,data)=>writeFileSync(join(dir,name),data,{mode:0o600,flag:'wx'})
   copyFileSync(new URL('./review-runner.mjs',import.meta.url),join(dir,'runner.mjs'))
   if(fixture)tmp('fixture.mjs',fixture)
-  tmp('request.json',JSON.stringify({content,maxTokens:cap,provider:fixture?'offline-neuro':'deepseek-official',model:fixture?'fixture':'deepseek-flash'}))
+  tmp('request.json',JSON.stringify({content,maxTokens:cap,provider:fixture?'offline-neuro':'deepseek-official',model:fixture?'fixture':(process.env.NEURO_MODEL||'deepseekfalsh1214')}))
   tmp('patch.yml','- id: headless-runner\n  disabled: true\n- insert:\n'+(fixture?'    - id: local-fixture\n      name: ./fixture.mjs\n':'')+'    - id: isolated-review\n      name: ./runner.mjs\n')
   const args=[cli,'headless','--patch',patch]
   const opts={env,cwd:dir,windowsHide:true,signal,timeout:50000,maxBuffer:1024*1024}
