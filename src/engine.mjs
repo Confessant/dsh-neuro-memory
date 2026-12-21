@@ -227,13 +227,21 @@ export function createEngine({dataDir,readOnly=false}) {
   const dir=resolve(dataDir), path=name=>join(dir,name)
   const log=path('events.jsonl'), lock=path('.engine.lock')
   if(!readOnly) fs.mkdirSync(dir,{recursive:true,mode:0o700})
-  let events=[],ids=new Set(),offset=0,view,issues=[]
+  let events=[],ids=new Set(),offset=0,view,issues=[],anchor
+  // Check the journal boundary even when a restored file has the same size.
+  function boundary(fd,end){
+    const tail=Buffer.alloc(Math.min(end,4096))
+    if(fs.readSync(fd,tail,0,tail.length,end-tail.length)!==tail.length)
+      throw Error('Journal changed during read')
+    return createHash('sha256').update(tail).digest('hex')
+  }
   function checkpoint(){
     for(const name of ['snapshot.json','snapshot.prev.json']) try{
-      const {schema,records,bytes,digest}=JSON.parse(fs.readFileSync(path(name),'utf8'))
+      const {schema,records,bytes,digest,anchor:mark}=JSON.parse(fs.readFileSync(path(name),'utf8'))
       if(schema!==1||!Array.isArray(records)||!records.every(valid)||
           !Number.isSafeInteger(bytes)||bytes<0||digest!==hash([records,bytes])) continue
-      events=records; ids=new Set(events.map(e=>e.id)); offset=bytes
+      if(!mark) continue // Replay legacy checkpoints from the journal.
+      events=records; ids=new Set(events.map(e=>e.id)); offset=bytes; anchor=mark
       break
     } catch(error){ if(error.code!=='ENOENT') issues.push(name) }
   }
@@ -243,8 +251,11 @@ export function createEngine({dataDir,readOnly=false}) {
     const fd=fs.openSync(log,'r')
     try {
       const size=fs.fstatSync(fd).size
+      if(size<offset || (offset && boundary(fd,offset)!==anchor)){
+        issues.push(size<offset?'journal truncated':'journal replaced')
+        events=[];ids.clear();offset=0;view=undefined;anchor=undefined
+      }
       if(size===offset) return
-      if(size<offset){offset=0;issues.push('journal truncated')}
       const buf=Buffer.alloc(size-offset)
       const n=fs.readSync(fd,buf,0,buf.length,offset)
       const end=buf.subarray(0,n).lastIndexOf(10)
@@ -257,6 +268,7 @@ export function createEngine({dataDir,readOnly=false}) {
           if(!ids.has(event.id)) {events.push(event);ids.add(event.id);view=undefined}
         } catch { issues.push('invalid journal record') }
       }
+      anchor=boundary(fd,offset+end+1)
       offset+=end+1
     } finally {fs.closeSync(fd)}
   }
@@ -327,7 +339,7 @@ export function createEngine({dataDir,readOnly=false}) {
         if(!due && ['raw','attempt'].includes(event.type))return true
         view=project(events)
         if(due){
-          const out=JSON.stringify({...view,records:events,bytes:offset,digest:hash([events,offset])})
+          const out=JSON.stringify({...view,records:events,bytes:offset,anchor,digest:hash([events,offset])})
           const file=path('snapshot.json')
           if(fs.existsSync(file)) atomic(path('snapshot.prev.json'),fs.readFileSync(file))
           atomic(file,out)

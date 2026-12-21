@@ -168,3 +168,31 @@ test('divergent sequences never become a composed method',t=>{
  }
  assert.equal(engine.snapshot().methods.some(x=>x.steps),false)
 })
+
+test('journal rewind withdraws stale restrictions for live and restarted readers',t=>{
+  const {engine,dataDir,retry,base,open}=setup(t)
+  for(const id of ['a','b','c']) retry(id)
+  engine.reflect()
+  assert.equal(engine.pre(base).deny,true)
+  const cold=createEngine({dataDir,readOnly:true})
+  writeFileSync(join(dataDir,'events.jsonl'),'')
+  for(const reader of [engine,cold,createEngine({dataDir,readOnly:true})]){
+    assert.equal(reader.pre(base).deny,false)
+    assert.equal(reader.snapshot().seq,0)
+  }
+  open('a')
+  assert.equal(engine.snapshot().seq,1)
+  assert.equal(cold.snapshot().seq,1)
+})
+
+test('same-size journal replacement invalidates checkpoint and live view',async t=>{
+  const {readFileSync}=await import('node:fs')
+  const a=setup(t), b=setup(t)
+  a.open('a');b.open('b')
+  const log=fixture=>join(fixture.dataDir,'events.jsonl')
+  assert.equal(readFileSync(log(a)).length,readFileSync(log(b)).length)
+  writeFileSync(log(a),readFileSync(log(b)))
+  for(const reader of [a.engine,createEngine({dataDir:a.dataDir,readOnly:true})]){
+    assert.deepEqual(reader.snapshot().sessions.map(s=>s.sessionId),['b'])
+  }
+})
