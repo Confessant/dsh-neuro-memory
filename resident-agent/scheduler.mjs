@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { load, save, handbook } from './state.mjs';
 
 const hour = 3600000;
@@ -28,8 +28,20 @@ export async function tick({dir, read, now=Date.now(), wake=false, rollback=fals
   }
   book.current();
   if (now < state.next) return state.failures >= 3 ? 'circuit-open' : 'waiting';
+  const rollbackRequested = () => existsSync(join(dir,'rollback'));
+  function invalidated(latest) {
+    const queued=state.pending;
+    if (latest.seq>queued.seq || (latest.seq===queued.seq &&
+        Object.keys(latest).every(key=>latest[key]===queued[key]))) return false;
+    // Keep reservations and the last committed cursor, never the stale payload.
+    Object.assign(state,{pending:null,pendingModel:false,failures:0,next:0});
+    return true;
+  }
+  if (rollbackRequested()) return finish('rollback-pending');
+  const latest = summarize(await read());
+  if (state.pending && invalidated(latest)) return finish('source-changed');
   if (!state.pending) {
-    const sample = summarize(await read());
+    const sample = latest;
     if (sample.seq < state.seq) return finish('source-regressed');
     if (!wake && sample.seq === state.seq) return finish('idle');
     state.pending = sample;
@@ -48,6 +60,7 @@ export async function tick({dir, read, now=Date.now(), wake=false, rollback=fals
   try {
     let review = {summary: 'New successes: '+s+', failures: '+f};
     if (reflect) {
+      if (rollbackRequested()) return finish('rollback-pending');
       state.charges = state.charges.filter(t => now-t < 24*hour);
       if ((state.charges.length+1)*reserve > daily ||
           (state.charges.filter(t => now-t < hour).length+1)*reserve > hourly)
@@ -64,7 +77,9 @@ export async function tick({dir, read, now=Date.now(), wake=false, rollback=fals
       ]);
       if (typeof review?.summary !== 'string' || !review.summary.trim() || review.summary.length > 2000)
         throw Error('Invalid review');
+      if (invalidated(summarize(await read()))) return finish('source-changed');
     }
+    if (rollbackRequested()) return finish('rollback-pending');
     const reverted = book.evaluate(rate);
     if (!reverted && review.playbook && rate !== null)
       book.revise(review.playbook, review.summary.slice(0,500), rate);

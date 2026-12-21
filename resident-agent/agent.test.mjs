@@ -33,11 +33,14 @@ test('pending batches retry with backoff, circuit opens, eventual recovery',asyn
   const opts={dir,read:sample(1),reflect:()=>null,hourly:100000};
   assert.equal(await tick({...opts,now:0}),'retry');
   assert.equal(await tick({...opts,now:1000}),'waiting');
-  opts.read=()=>{throw Error('must retry pending batch first');};
+  opts.read=sample(2);
   assert.equal(await tick({...opts,now:30000}),'retry');
   assert.equal(await tick({...opts,now:90000}),'retry');
   assert.equal(await tick({...opts,now:91000}),'circuit-open');
-  assert.equal(await tick({...opts,now:3690000,reflect}),'reviewed');
+  assert.equal(await tick({...opts,now:3690000,reflect:({sample})=>{
+    assert.equal(sample.seq,1);
+    return reflect();
+  }}),'reviewed');
 });
 
 test('timeout aborts model, reservation survives timeout',async t=>{
@@ -141,4 +144,63 @@ test('legacy budget hold remains pending across two offline cycles',async t=>{
     assert.equal(await tick({dir,read:sample(5),now}),'adapter-unavailable')
     assert.equal(JSON.parse(readFileSync(path)).pending.seq,3)
   }
+})
+
+test('rewound or replaced source invalidates a queued sample before another charge',async t=>{
+  for(const read of [sample(2,0,2),sample(4,2,2)]){
+    const dir=temp(t)
+    assert.equal(await tick({dir,now:0,read:sample(4,1,3),reflect:()=>null}),'retry')
+    let calls=0
+    assert.equal(await tick({dir,now:30000,read,reflect(){calls++;return reflect()}}),'source-changed')
+    const state=JSON.parse(readFileSync(join(dir,'state.json')))
+    assert.equal(calls,0)
+    assert.equal(state.charges.length,1)
+    assert.equal(state.seq,0)
+    assert.equal(state.pending,null)
+    assert.equal(await tick({dir,now:31000,read,reflect}),'reviewed')
+  }
+})
+
+test('source regression while reflecting cannot commit a stale review',async t=>{
+  const dir=temp(t)
+  let read=sample(4,1,3)
+  const status=await tick({dir,read:()=>read(),reflect:()=>{read=sample(2);return reflect()}})
+  assert.equal(status,'source-changed')
+  assert.equal(existsSync(join(dir,'journal')),false)
+  assert.equal(JSON.parse(readFileSync(join(dir,'state.json'))).charges.length,1)
+})
+
+test('manual rollback during review targets the prior version exactly once',async t=>{
+  const dir=temp(t), initial=handbook(dir).current()
+  handbook(dir).revise('active','test',1)
+  const read=sample(3,0,3)
+  const status=await tick({dir,read,reflect:()=>{
+    writeFileSync(join(dir,'rollback'),'true')
+    return reflect()
+  }})
+  assert.equal(status,'rollback-pending')
+  assert.equal(handbook(dir).current(),'active')
+  assert.equal(await tick({dir,read,rollback:true,wake:true}),'rolled-back')
+  assert.equal(handbook(dir).current(),initial)
+  assert.equal(existsSync(join(dir,'journal')),false)
+})
+
+test('isolated engine truncation during model review preserves last committed cursor',async t=>{
+  const {createEngine}=await import('../src/engine.mjs')
+  const dataDir=temp(t),dir=temp(t)
+  const engine=createEngine({dataDir})
+  const add=id=>engine.record({id,sessionId:'test',type:'user',text:'fixture'})
+  const read=()=>createEngine({dataDir,readOnly:true}).snapshot()
+  add('one')
+  assert.equal(await tick({dir,read,interval:0}),'reviewed')
+  add('two')
+  assert.equal(await tick({dir,read,reflect:()=>{
+    writeFileSync(join(dataDir,'events.jsonl'),'')
+    return reflect()
+  }}),'source-changed')
+  assert.equal(await tick({dir,read}),'source-regressed')
+  const state=JSON.parse(readFileSync(join(dir,'state.json')))
+  assert.equal(state.seq,1)
+  assert.equal(state.pending,null)
+  assert.equal(state.charges.length,1)
 })
