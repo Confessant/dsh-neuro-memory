@@ -73,3 +73,38 @@ class ScheduleTests(unittest.TestCase):
         self.assertIn("ALERT_DAMAGED",entry["alerts"])
         self.assertNotEqual(first.name,entry["snapshot"])
         scheduled.rescue.verify(self.dest/entry["snapshot"])
+
+    def test_source_change_after_total_damage_and_low_space(self):
+        self.assertEqual(self.run_cycle(),0)
+        first,=self.dest.glob("ok-*")
+        (first/"manifest.sha256").unlink()
+        other=self.source.parent/"other"
+        (other/"sessions").mkdir(parents=True)
+        (other/"sessions/session.jsonl").write_bytes(self.file.read_bytes())
+        with patch('scheduled.shutil.disk_usage',return_value=SimpleNamespace(free=100)):
+            self.assertEqual(scheduled.cycle(other,self.dest),1)
+        self.assertEqual(scheduled.cycle(other,self.dest),1)
+        self.assertFalse(list(self.dest.glob("alert-*")))
+        self.assertEqual(self.run_cycle(),2)
+        alert,=self.dest.glob("alert-*")
+        self.assertIn("BASELINE_DAMAGED",scheduled.rescue.verify(alert)["alerts"])
+
+    def test_legacy_alert_only_destination(self):
+        self.file.write_bytes(b"bad")
+        self.assertEqual(self.run_cycle(),2)
+        (self.dest/".source.sha256").unlink(missing_ok=True)
+        other=self.source.parent/"other"
+        (other/"sessions").mkdir(parents=True)
+        (other/"sessions/session.jsonl").write_text('{"type":"session"}')
+        self.assertEqual(scheduled.cycle(other,self.dest),1)
+        self.assertFalse(list(self.dest.glob("ok-*")))
+
+    def test_legacy_unknown_origin_keeps_history_untouched(self):
+        self.assertEqual(self.run_cycle(),0)
+        first,=self.dest.glob("ok-*")
+        (self.dest/".source.sha256").unlink()
+        (first/"manifest.sha256").unlink()
+        self.assertEqual(self.run_cycle(),1)
+        self.assertFalse((self.dest/".source.sha256").exists())
+        self.assertEqual(list(self.dest.glob("ok-*")),[first])
+        self.assertFalse(list(self.dest.glob("alert-*")))

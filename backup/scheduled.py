@@ -47,6 +47,7 @@ def cycle(source, dest):
                 needed=3*sum(v[0] for v in files.values()) + (5 << 30)
                 if shutil.disk_usage(dest).free < needed:
                     raise LowSpace
+                rescue.bind_source(source,dest)
                 prior=sorted(dest.glob("alert-*"))
                 warnings=[]
                 if prior and not any(p.name[3:] > prior[-1].name[6:] for p in dest.glob("ok-*")):

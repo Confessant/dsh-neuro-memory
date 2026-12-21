@@ -87,12 +87,50 @@ def attributes(p,rel):
             row["unreadable"]=True
     return row
 
-def verify(folder):
-    folder=Path(folder).resolve()
+def read_manifest(folder):
     mf=folder/"manifest.json"
+    if linked(folder) or linked(mf) or linked(folder/"manifest.sha256"):
+        raise ValueError("linked manifest")
     if digest(mf)!=(folder/"manifest.sha256").read_text().strip():
         raise ValueError("manifest checksum mismatch")
-    manifest=json.loads(mf.read_text(encoding="utf-8"))
+    return json.loads(mf.read_text(encoding="utf-8"))
+
+def bind_source(src,dest,*,publish=False):
+    marker=dest/".source.sha256"
+    expected=hashlib.sha256(os.fsencode(os.path.normcase(str(src)))).hexdigest()
+    if not marker.exists():
+        history=sorted([*dest.glob("ok-*"),*dest.glob("alert-*")],
+                       key=lambda p:p.name.partition("-")[2],reverse=True)
+        for entry in history:
+            try:
+                origin=read_manifest(entry)["source"]
+            except (ValueError,FileNotFoundError,KeyError,TypeError):
+                continue
+            if Path(origin)!=src:
+                raise ValueError("use a separate destination per source")
+            break
+        else:
+            if history:
+                raise ValueError("cannot establish historical source")
+            if not publish:
+                return
+        # Publish a complete marker without replacing a concurrent first writer.
+        with tempfile.NamedTemporaryFile(dir=dest,delete_on_close=False) as temp:
+            temp.write(expected.encode("ascii"))
+            temp.close()
+            try:
+                if os.name=="nt":
+                    os.rename(temp.name,marker)
+                else:
+                    os.link(temp.name,marker)
+            except FileExistsError:
+                pass
+    if linked(marker) or marker.read_bytes()!=expected.encode("ascii"):
+        raise ValueError("destination source mismatch")
+
+def verify(folder):
+    folder=Path(folder).absolute()
+    manifest=read_manifest(folder)
     base=folder/"data"
     if linked(base) or not base.is_dir():
         raise ValueError("bad data directory")
@@ -185,6 +223,7 @@ def backup(source,destination,attempts=3,*,capture_warnings=()):
     if dest.is_relative_to(src) or src.is_relative_to(dest) or dest.is_relative_to(Path(__file__).resolve().parent.parent):
         raise ValueError("destination overlaps source or workspace")
     dest.mkdir(parents=True,exist_ok=True)
+    bind_source(src,dest)
     tag=datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%S%fZ")+"-"+uuid.uuid4().hex[:8]
     previous=sorted(dest.glob("ok-*"))
     # A damaged snapshot must never prevent capture of the next stable source.
@@ -213,6 +252,7 @@ def backup(source,destination,attempts=3,*,capture_warnings=()):
             mf.write_text(json.dumps(dict(source=str(src),created=tag,inputs=before,skipped=skipped,files=rows,alerts=warnings),ensure_ascii=False,indent=2),encoding="utf-8")
             (work/"manifest.sha256").write_text(digest(mf))
             verify(work)
+            bind_source(src,dest,publish=True)
             final=dest/(("alert-" if warnings else "ok-")+tag)
             work.rename(final)
             return final,warnings
