@@ -3,6 +3,7 @@ import {mkdirSync,readFileSync,writeFileSync,renameSync} from 'node:fs'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {randomInt} from 'node:crypto'
+import {sampleResident} from './resources.mjs'
 const cwd=fileURLToPath(new URL('../',import.meta.url))
 const state=join(process.env.LOCALAPPDATA,'DSH-Neuro-Stability')
 mkdirSync(state,{recursive:true})
@@ -10,9 +11,9 @@ const log=join(state,'runs.json')
 let runs=[]
 try{runs=JSON.parse(readFileSync(log,'utf8'))}catch(err){if(err.code!=='ENOENT')throw err}
 const rotation=[
- ['tests/engine.test.mjs'],
+ ['tests/engine.test.mjs','tests/alternating.test.mjs'],
  ['plugin/deploy/desktop.test.mjs','plugin/tests/host.test.mjs'],
- ['resident-agent/agent.test.mjs','resident-agent/supervisor.test.mjs'],
+ ['resident-agent/agent.test.mjs','resident-agent/supervisor.test.mjs','ops/resources.test.mjs'],
  ['tests/browser.test.mjs','tests/dashboard.test.mjs']
 ]
 const n=(runs.at(-1)?.n??0)+1,seed=randomInt(1,2147483647),start=Date.now()
@@ -24,6 +25,7 @@ const total=Number(r.stdout?.match(/^# tests (\d+)/m)?.[1]??0)
 const skipped=Number(r.stdout?.match(/^# skipped (\d+)/m)?.[1]??0)
 const ok=r.status===0&&total>2&&!skipped
 const entry={n,seed,start,ms:Date.now()-start,files,ok,total,skipped,exit:r.status,reason:r.error?.code}
+entry.resident=sampleResident(join(process.env.LOCALAPPDATA,'DSH-Neuro-Resident'))
 runs.push(entry)
 writeFileSync(log+'.tmp',JSON.stringify(runs.slice(-504),null,2))
 renameSync(log+'.tmp',log)
