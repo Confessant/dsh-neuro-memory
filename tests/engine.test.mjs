@@ -196,3 +196,43 @@ test('same-size journal replacement invalidates checkpoint and live view',async 
     assert.deepEqual(reader.snapshot().sessions.map(s=>s.sessionId),['b'])
   }
 })
+
+test('middle rewrite with identical suffix invalidates live and cold rules',async t=>{
+  const {readFileSync,utimesSync}=await import('node:fs')
+  const {dataDir,engine,retry,base,add}=setup(t)
+  for(const id of ['a','b','c']) retry(id)
+  add('c','raw',{text:'x'.repeat(9000)})
+  engine.reflect()
+  assert.equal(engine.pre(base).deny,true)
+  const log=join(dataDir,'events.jsonl')
+  const before=readFileSync(log,'utf8')
+  const after=before.replace('"required":"target"','"required":"absent"')
+  assert.notEqual(before,after)
+  assert.equal(before.slice(-4096),after.slice(-4096))
+  writeFileSync(log,after)
+  utimesSync(log,100,100)
+  for(const reader of [engine,createEngine({dataDir,readOnly:true})]){
+    assert.equal(reader.pre(base).deny,false)
+    assert.ok(reader.snapshot().issues.includes('invalid journal record'))
+  }
+})
+
+test('legacy tail-only checkpoint replays journal, then upgrades after append',async t=>{
+  const {readFileSync}=await import('node:fs')
+  const {engine,open,add,dataDir}=setup(t)
+  open('start')
+  add('start','raw',{text:'长'.repeat(100000)})
+  engine.reflect()
+  const file=join(dataDir,'snapshot.json')
+  const saved=JSON.parse(readFileSync(file))
+  saved.anchor='legacy'
+  delete saved.prefixDigest
+  writeFileSync(file,JSON.stringify(saved))
+  const reader=createEngine({dataDir})
+  assert.deepEqual(reader.snapshot(),engine.snapshot())
+  reader.reflect()
+  const {createHash}=await import('node:crypto')
+  const expected=createHash('sha256').update(readFileSync(join(dataDir,'events.jsonl'))).digest('hex')
+  assert.equal(JSON.parse(readFileSync(file)).prefixDigest,expected)
+  assert.deepEqual(engine.snapshot(),reader.snapshot())
+})

@@ -220,24 +220,27 @@ function project(events) {
     }))}
 }
 
-// A single append-only journal is authoritative. A checkpoint includes the
-// validated prefix so a damaged historical line need not destroy past work.
+// A checkpoint is usable only while its journal prefix still matches.
 export function createEngine({dataDir,readOnly=false}) {
   if(!str(dataDir)) throw new TypeError('dataDir required')
   const dir=resolve(dataDir), path=name=>join(dir,name)
   const log=path('events.jsonl'), lock=path('.engine.lock')
   if(!readOnly) fs.mkdirSync(dir,{recursive:true,mode:0o700})
   let events=[],ids=new Set(),offset=0,view,issues=[],anchor
-  // Check the journal boundary even when a restored file has the same size.
-  function boundary(fd,end){
-    const tail=Buffer.alloc(Math.min(end,4096))
-    if(fs.readSync(fd,tail,0,tail.length,end-tail.length)!==tail.length)
-      throw Error('Journal changed during read')
-    return createHash('sha256').update(tail).digest('hex')
+  let prefix=createHash('sha256'),stamp,identity
+  function readPrefix(fd,end){
+    const digest=createHash('sha256'),chunk=Buffer.allocUnsafe(Math.min(end,256*1024))
+    for(let pos=0;pos<end;){
+      const n=fs.readSync(fd,chunk,0,Math.min(chunk.length,end-pos),pos)
+      if(!n) throw Error('Journal changed during read')
+      digest.update(chunk.subarray(0,n))
+      pos+=n
+    }
+    return digest
   }
   function checkpoint(){
     for(const name of ['snapshot.json','snapshot.prev.json']) try{
-      const {schema,records,bytes,digest,anchor:mark}=JSON.parse(fs.readFileSync(path(name),'utf8'))
+      const {schema,records,bytes,digest,prefixDigest:mark}=JSON.parse(fs.readFileSync(path(name),'utf8'))
       if(schema!==1||!Array.isArray(records)||!records.every(valid)||
           !Number.isSafeInteger(bytes)||bytes<0||digest!==hash([records,bytes])) continue
       if(!mark) continue // Replay legacy checkpoints from the journal.
@@ -246,15 +249,22 @@ export function createEngine({dataDir,readOnly=false}) {
     } catch(error){ if(error.code!=='ENOENT') issues.push(name) }
   }
   checkpoint()
-  function refresh(){
+  function refresh(appended=0){
     if(!fs.existsSync(log)) { if(offset) throw Error('Missing journal'); return }
     const fd=fs.openSync(log,'r')
     try {
-      const size=fs.fstatSync(fd).size
-      if(size<offset || (offset && boundary(fd,offset)!==anchor)){
+      const stat=fs.fstatSync(fd,{bigint:true}),size=Number(stat.size)
+      const fileId=stat.dev+':'+stat.ino
+      const version=[fileId,size,stat.mtimeNs,stat.ctimeNs].join(':')
+      // Only our own locked append can advance the digest incrementally.
+      const own=appended && identity===fileId && size===offset+appended
+      if(offset && size>=offset && version!==stamp && !own) prefix=readPrefix(fd,offset)
+      if(size<offset || (offset && version!==stamp && !own && prefix.copy().digest('hex')!==anchor)){
         issues.push(size<offset?'journal truncated':'journal replaced')
         events=[];ids.clear();offset=0;view=undefined;anchor=undefined
+        prefix=createHash('sha256')
       }
+      stamp=version;identity=fileId
       if(size===offset) return
       const buf=Buffer.alloc(size-offset)
       const n=fs.readSync(fd,buf,0,buf.length,offset)
@@ -268,7 +278,8 @@ export function createEngine({dataDir,readOnly=false}) {
           if(!ids.has(event.id)) {events.push(event);ids.add(event.id);view=undefined}
         } catch { issues.push('invalid journal record') }
       }
-      anchor=boundary(fd,offset+end+1)
+      prefix.update(buf.subarray(0,end+1))
+      anchor=prefix.copy().digest('hex')
       offset+=end+1
     } finally {fs.closeSync(fd)}
   }
@@ -332,14 +343,15 @@ export function createEngine({dataDir,readOnly=false}) {
       refresh()
       if(ids.has(event.id)) return false
       const data=JSON.stringify({schema:1,event,digest:hash(event)})
-      fs.appendFileSync(log,'\n'+data+'\n',{mode:0o600,flush:true})
-      refresh()
+      const line='\n'+data+'\n'
+      fs.appendFileSync(log,line,{mode:0o600,flush:true})
+      refresh(Buffer.byteLength(line))
       try {
         const due=events.length===1 || events.length%32===0 || !publicEvent(event)
         if(!due && ['raw','attempt'].includes(event.type))return true
         view=project(events)
         if(due){
-          const out=JSON.stringify({...view,records:events,bytes:offset,anchor,digest:hash([events,offset])})
+          const out=JSON.stringify({...view,records:events,bytes:offset,prefixDigest:anchor,digest:hash([events,offset])})
           const file=path('snapshot.json')
           if(fs.existsSync(file)) atomic(path('snapshot.prev.json'),fs.readFileSync(file))
           atomic(file,out)
