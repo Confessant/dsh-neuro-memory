@@ -1,10 +1,9 @@
 import {recoverStaleLock} from './lock.mjs'
 import {fork} from 'node:child_process'
-import {existsSync,readFileSync,unlinkSync} from 'node:fs'
+import {existsSync,readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {setTimeout as wait} from 'node:timers/promises'
 import {once} from 'node:events'
-import {load} from './state.mjs'
 if(process.argv.length===4){
  process.env.NEURO_DATA_DIR=process.argv[2]
  process.env.NEURO_RESIDENT_DIR=process.argv[3]
@@ -14,7 +13,7 @@ if(process.argv.length===4){
 }
 const dir=process.env.NEURO_RESIDENT_DIR
 if(!dir || !process.env.NEURO_DATA_DIR)throw Error('Missing resident paths')
-const lock=join(dir,'monitor.pid'),beat=join(dir,'heartbeat.json')
+const lock=join(dir,'monitor.pid')
 if(process.argv.length===4)recoverStaleLock(dir)
 let running, stopping=false
 function shutdown(){
@@ -34,18 +33,12 @@ while(!stopping){
  if(code===0||stopping)break
  // Only reclaim the PID we launched, and never while its worker is alive.
  if(!existsSync(lock)||readFileSync(lock,'utf8')!==String(pid))throw Error('Monitor did not own lock')
- const heartbeat=load(beat,{})
- if(heartbeat.pid===pid && heartbeat.workerPid){
-   const until=Date.now()+95000
-   while(true){
-     try{process.kill(heartbeat.workerPid,0)}
-     catch(e){if(e.code==='ESRCH')break;throw e}
-     if(Date.now()>=until)throw Error('Previous worker still running')
-     await wait(250)
-   }
+ const until=Date.now()+95000
+ while(!recoverStaleLock(dir,undefined,pid)){
+   if(readFileSync(lock,'utf8')!==String(pid))throw Error('Lock changed')
+   if(Date.now()>=until)throw Error('Could not verify monitor and worker exit')
+   await wait(250)
  }
- if(readFileSync(lock,'utf8')!==String(pid))throw Error('Lock changed')
- unlinkSync(lock)
  failures=Date.now()-start>60000?1:failures+1
  if(failures>5)throw Error('Restart limit reached')
  await wait(1000 * 2**(failures-1))

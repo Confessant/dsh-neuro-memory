@@ -26,6 +26,9 @@ if (cmd === 'status') {
 function run() {
   const lock = file('monitor.pid');
   writeFileSync(lock,String(process.pid),{flag:'wx',mode:0o600});
+  const owner = file('owner.json');
+  const saveOwner = workerPid => save(owner,{pid:process.pid,workerPid});
+  saveOwner();
   const intervalMs=1200000;
   let worker, next=0, last='starting', stopped=false, wakeRetry=0;
   const heartbeat = () => save(file('heartbeat.json'),{
@@ -39,6 +42,7 @@ function run() {
   }
   function finish() {
     heartbeat();
+    unlinkSync(owner);
     unlinkSync(lock);
     if(process.connected)process.disconnect();
   }
@@ -68,8 +72,11 @@ function run() {
     worker.once('close',()=>{
       clearTimeout(deadline);
       worker=null;
+      saveOwner();
       if (stopped) finish(); else heartbeat();
     });
+    // Publish worker ownership before IPC permits review or state changes.
+    saveOwner(worker.pid);
     heartbeat();
     worker.send({dir,dataDir,wake,rollback,interval:intervalMs,adapter:NEURO_REFLECTOR && resolve(NEURO_REFLECTOR)});
   }
