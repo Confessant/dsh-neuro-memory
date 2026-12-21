@@ -1,6 +1,7 @@
 import { fork } from 'node:child_process';
 import { join, resolve, sep } from 'node:path';
-import { mkdirSync, writeFileSync, unlinkSync, existsSync, realpathSync } from 'node:fs';
+import { mkdirSync, unlinkSync, existsSync, realpathSync } from 'node:fs';
+import {claimMonitor} from './lock.mjs';
 import { load, save } from './state.mjs';
 
 const [cmd] = process.argv.slice(2);
@@ -25,10 +26,9 @@ if (cmd === 'status') {
 
 function run() {
   const lock = file('monitor.pid');
-  writeFileSync(lock,String(process.pid),{flag:'wx',mode:0o600});
+  claimMonitor(dir);
   const owner = file('owner.json');
   const saveOwner = workerPid => save(owner,{pid:process.pid,workerPid});
-  saveOwner();
   const intervalMs=1200000;
   let worker, next=0, last='starting', stopped=false, wakeRetry=0;
   const heartbeat = () => save(file('heartbeat.json'),{
