@@ -1,5 +1,5 @@
 """Run a single scheduled backup. Only paths and outcome codes leave the vault."""
-import os, sys, json, shutil, datetime, uuid
+import os, sys, json, shutil, datetime, uuid, sqlite3
 from pathlib import Path
 from contextlib import contextmanager
 import rescue
@@ -48,13 +48,18 @@ def cycle(source, dest):
                 if shutil.disk_usage(dest).free < needed:
                     raise LowSpace
                 prior=sorted(dest.glob("alert-*"))
+                warnings=[]
                 if prior and not any(p.name[3:] > prior[-1].name[6:] for p in dest.glob("ok-*")):
-                    last=rescue.verify(prior[-1])
-                    if (last["source"]==str(source) and last["inputs"]=={k:list(v) for k,v in files.items()}
+                    try:
+                        last=rescue.verify(prior[-1])
+                    except (ValueError,FileNotFoundError,sqlite3.DatabaseError):
+                        last=None
+                        warnings.append("ALERT_DAMAGED")
+                    if (last and last["source"]==str(source) and last["inputs"]=={k:list(v) for k,v in files.items()}
                         and last["skipped"]==skipped and last["alerts"]):
                         report(dest,"alert",last["alerts"],prior[-1].name)
                         return 2
-                snapshot,alerts=rescue.backup(source,dest)
+                snapshot,alerts=rescue.backup(source,dest,capture_warnings=warnings)
                 report(dest,"alert" if alerts else "ok",alerts,snapshot.name)
                 return 2 if alerts else 0
             except Exception as error:

@@ -177,7 +177,7 @@ def capture(src,work,before):
     shutil.rmtree(raw)
     return rows
 
-def backup(source,destination,attempts=3):
+def backup(source,destination,attempts=3,*,capture_warnings=()):
     src=Path(source).resolve(strict=True)
     dest=Path(destination).resolve()
     if not (src/"sessions").is_dir() or linked(src/"sessions"):
@@ -187,19 +187,28 @@ def backup(source,destination,attempts=3):
     dest.mkdir(parents=True,exist_ok=True)
     tag=datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%S%fZ")+"-"+uuid.uuid4().hex[:8]
     previous=sorted(dest.glob("ok-*"))
-    prev=verify(previous[-1]) if previous else None
+    # A damaged snapshot must never prevent capture of the next stable source.
+    # Keep suspect backups intact. Never promote a degraded capture to ok-*.
+    problems=set(capture_warnings)
+    prev=None
+    for candidate in reversed(previous):
+        try:
+            prev=verify(candidate)
+            break
+        except (ValueError,FileNotFoundError,sqlite3.DatabaseError):
+            problems.add("BASELINE_DAMAGED")
     if prev and prev["source"]!=str(src):
         raise ValueError("use a separate destination per source")
     for attempt in range(attempts):
         work=Path(tempfile.mkdtemp(prefix=".pending-",dir=dest))
         try:
             before,skipped=inventory(src)
-            if prev and prev["inputs"]=={k:list(v) for k,v in before.items()} and prev["skipped"]==skipped:
+            if not problems and prev and prev["inputs"]=={k:list(v) for k,v in before.items()} and prev["skipped"]==skipped:
                 return previous[-1],[]
             rows=capture(src,work,before)
             if inventory(src)!=(before,skipped):
                 raise Unstable()
-            warnings=alerts(rows,prev)
+            warnings=sorted(problems.union(alerts(rows,prev)))
             mf=work/"manifest.json"
             mf.write_text(json.dumps(dict(source=str(src),created=tag,inputs=before,skipped=skipped,files=rows,alerts=warnings),ensure_ascii=False,indent=2),encoding="utf-8")
             (work/"manifest.sha256").write_text(digest(mf))

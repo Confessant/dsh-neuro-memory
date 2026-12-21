@@ -43,3 +43,33 @@ class ScheduleTests(unittest.TestCase):
         self.source=self.source/"missing"
         self.assertEqual(self.run_cycle(),1)
         self.assertIn("FileNotFoundError",(self.dest/"backup-alerts.jsonl").read_text())
+    def test_corrupt_baseline_retains_new_data_and_last_verified_history(self):
+        self.assertEqual(self.run_cycle(),0)
+        self.file.write_text(self.file.read_text()+'{"type":"turn/end"}\n')
+        self.assertEqual(self.run_cycle(),0)
+        first,latest=sorted(self.dest.glob("ok-*"))
+        bad=latest/"data/sessions/session.jsonl"
+        bad.write_bytes(b"broken")
+        self.file.write_text(self.file.read_text()+'{"type":"user/message"}\n')
+        self.assertEqual(self.run_cycle(),2)
+        alert,=self.dest.glob("alert-*")
+        self.assertIn("BASELINE_DAMAGED",scheduled.rescue.verify(alert)["alerts"])
+        isolated=scheduled.rescue.restore(alert)
+        self.assertEqual((isolated/"data/sessions/session.jsonl").read_bytes(),self.file.read_bytes())
+        self.assertEqual(self.run_cycle(),2)
+        self.assertEqual(len(list(self.dest.glob("alert-*"))),1)
+        self.assertEqual(bad.read_bytes(),b"broken")
+        scheduled.rescue.verify(first)
+
+    def test_corrupt_alert_does_not_block_new_capture(self):
+        self.assertEqual(self.run_cycle(),0)
+        self.file.write_bytes(b"bad")
+        self.assertEqual(self.run_cycle(),2)
+        first,=self.dest.glob("alert-*")
+        (first/"manifest.sha256").unlink()
+        self.file.write_text('{"type":"session","id":"example"}\n{"type":"turn/end"}\n')
+        self.assertEqual(self.run_cycle(),2)
+        entry=json.loads((self.dest/"backup-status.json").read_text())
+        self.assertIn("ALERT_DAMAGED",entry["alerts"])
+        self.assertNotEqual(first.name,entry["snapshot"])
+        scheduled.rescue.verify(self.dest/entry["snapshot"])
