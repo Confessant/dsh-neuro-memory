@@ -204,3 +204,52 @@ test('isolated engine truncation during model review preserves last committed cu
   assert.equal(state.pending,null)
   assert.equal(state.charges.length,1)
 })
+
+test('larger replacement journal invalidates retries while genuine appends preserve the queue',async t=>{
+  const {createEngine}=await import('../src/engine.mjs')
+  for(const replace of [true,false]){
+    const dir=temp(t),dataDir=temp(t),other=temp(t)
+    const source=createEngine({dataDir})
+    const add=(engine,id)=>engine.record({id,sessionId:'test',type:'user',text:'fixture'})
+    add(source,'old')
+    const read=prior=>{
+      const engine=createEngine({dataDir,readOnly:true})
+      return engine.reviewSnapshot(prior)
+    }
+    assert.equal(await tick({dir,read,now:0,reflect:()=>null}),'retry')
+    if(replace){
+      const next=createEngine({dataDir:other})
+      add(next,'new')
+      add(next,'additional')
+      writeFileSync(join(dataDir,'events.jsonl'),readFileSync(join(other,'events.jsonl')))
+    }else add(source,'additional')
+    let calls=0
+    const result=await tick({dir,read,now:30000,reflect:({sample})=>{
+      calls++
+      assert.equal(sample.seq,1)
+      assert.doesNotMatch(JSON.stringify(sample),/digest|prefix|fixture|bytes/i)
+      return reflect()
+    }})
+    assert.equal(result,replace?'source-changed':'reviewed')
+    assert.equal(calls,replace?0:1)
+    const state=JSON.parse(readFileSync(join(dir,'state.json')))
+    assert.equal(state.charges.length,replace?1:2)
+    assert.equal(state.pending,null)
+    assert.ok(!state.pendingPrefix)
+  }
+})
+
+test('legacy review binds only to an unchanged source and keeps the offline hold',async t=>{
+  const {createEngine}=await import('../src/engine.mjs')
+  const dataDir=temp(t),dir=temp(t)
+  const engine=createEngine({dataDir})
+  engine.record({id:'a',sessionId:'one',type:'user',text:'fixture'})
+  const read=prior=>createEngine({dataDir,readOnly:true}).reviewSnapshot(prior)
+  assert.equal(await tick({dir,read:engine.snapshot,now:0,reflect:()=>null}),'retry')
+  assert.equal(await tick({dir,read,now:30000}),'adapter-unavailable')
+  const state=JSON.parse(readFileSync(join(dir,'state.json')))
+  assert.equal(state.pendingPrefix.bytes,readFileSync(join(dataDir,'events.jsonl')).length)
+  assert.ok(!('journalPrefix' in engine.snapshot()))
+  assert.equal(state.pendingModel,true)
+  assert.equal(state.pending.seq,1)
+})

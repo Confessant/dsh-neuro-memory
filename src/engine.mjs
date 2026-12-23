@@ -291,6 +291,23 @@ export function createEngine({dataDir,readOnly=false}) {
   function snapshot(){
     return structuredClone({...current(),issues})
   }
+  // Only the local review worker needs journal identity. Keep it out of the UI.
+  function reviewSnapshot(prior){
+    const view=snapshot()
+    const journalPrefix={bytes:offset,digest:prefix.copy().digest('hex')}
+    let prefixMatches=true
+    if(prior!=null){
+      const n=prior.bytes
+      prefixMatches=Number.isSafeInteger(n)&&n>=0&&n<=offset
+      if(prefixMatches && n===offset) prefixMatches=prior.digest===journalPrefix.digest
+      else if(prefixMatches){
+        const fd=fs.openSync(log,'r')
+        try {prefixMatches=readPrefix(fd,n).digest('hex')===prior.digest}
+        finally {fs.closeSync(fd)}
+      }
+    }
+    return {...view,journalPrefix,prefixMatches}
+  }
   // Rename a populated directory to claim the lock. A unique marker prevents
   // another reaper from removing a new owner's lock after a stale-lock race.
   function acquire(){
@@ -377,6 +394,7 @@ export function createEngine({dataDir,readOnly=false}) {
   }
   return {
     snapshot,
+    reviewSnapshot,
     record(input){
       if(!publicEvent(input)) throw TypeError('unknown event type')
       const event=JSON.parse(JSON.stringify({...input,id:input.id??randomUUID(),at:input.at??Date.now()}))

@@ -29,22 +29,31 @@ export async function tick({dir, read, now=Date.now(), wake=false, rollback=fals
   book.current();
   if (now < state.next) return state.failures >= 3 ? 'circuit-open' : 'waiting';
   const rollbackRequested = () => existsSync(join(dir,'rollback'));
-  function invalidated(latest) {
+  function invalidated(snapshot,latest=summarize(snapshot)) {
     const queued=state.pending;
-    if (latest.seq>queued.seq || (latest.seq===queued.seq &&
-        Object.keys(latest).every(key=>latest[key]===queued[key]))) return false;
+    const sameSample=latest.seq===queued.seq &&
+      Object.keys(latest).every(key=>latest[key]===queued[key]);
+    // An old queue can acquire a marker only from an identical current summary.
+    if (!state.pendingPrefix && snapshot.journalPrefix && sameSample) {
+      state.pendingPrefix=snapshot.journalPrefix;
+      return false;
+    }
+    const samePrefix=state.pendingPrefix ? snapshot.prefixMatches===true : !snapshot.journalPrefix;
+    if (samePrefix && (latest.seq>queued.seq || sameSample)) return false;
     // Keep reservations and the last committed cursor, never the stale payload.
-    Object.assign(state,{pending:null,pendingModel:false,failures:0,next:0});
+    Object.assign(state,{pending:null,pendingPrefix:null,pendingModel:false,failures:0,next:0});
     return true;
   }
   if (rollbackRequested()) return finish('rollback-pending');
-  const latest = summarize(await read());
-  if (state.pending && invalidated(latest)) return finish('source-changed');
+  const snapshot = await read(state.pendingPrefix);
+  const latest = summarize(snapshot);
+  if (state.pending && invalidated(snapshot,latest)) return finish('source-changed');
   if (!state.pending) {
     const sample = latest;
     if (sample.seq < state.seq) return finish('source-regressed');
     if (!wake && sample.seq === state.seq) return finish('idle');
     state.pending = sample;
+    state.pendingPrefix = snapshot.journalPrefix;
     state.pendingModel = Boolean(reflect);
     save(path, state);
   }
@@ -77,7 +86,7 @@ export async function tick({dir, read, now=Date.now(), wake=false, rollback=fals
       ]);
       if (typeof review?.summary !== 'string' || !review.summary.trim() || review.summary.length > 2000)
         throw Error('Invalid review');
-      if (invalidated(summarize(await read()))) return finish('source-changed');
+      if (invalidated(await read(state.pendingPrefix))) return finish('source-changed');
     }
     if (rollbackRequested()) return finish('rollback-pending');
     const reverted = book.evaluate(rate);
@@ -86,7 +95,7 @@ export async function tick({dir, read, now=Date.now(), wake=false, rollback=fals
     const journal = join(dir,'journal');
     mkdirSync(journal, {recursive:true, mode:0o700});
     save(join(journal, sample.seq+'-'+now+'.json'), {sample,rate,reverted,summary:review.summary});
-    Object.assign(state,{seq:sample.seq, previous:sample, pending:null, pendingModel:false, failures:0, next:now+interval});
+    Object.assign(state,{seq:sample.seq, previous:sample, pending:null, pendingPrefix:null, pendingModel:false, failures:0, next:now+interval});
     return finish(reverted ? 'rolled-back' : 'reviewed');
   } catch {
     state.failures++;

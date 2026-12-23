@@ -15,9 +15,9 @@ function finish(result,code){
 
 process.once('message', async ({dir,dataDir,adapter,wake,rollback,interval}) => {
   try {
-    const read = async () => {
+    const read = async prior => {
       const {createEngine} = await import('../src/engine.mjs');
-      return createEngine({dataDir,readOnly:true}).snapshot();
+      return createEngine({dataDir,readOnly:true}).reviewSnapshot(prior);
     };
     const invoke = adapter && !rollback ? (await import(pathToFileURL(adapter).href)).reflect : undefined;
     if (adapter && !rollback && typeof invoke !== 'function') throw Error('Adapter unavailable');
