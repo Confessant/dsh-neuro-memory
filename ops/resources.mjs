@@ -27,3 +27,17 @@ export function sampleResident(dir,query=counters,now=Date.now()){
   return {status:'ok',started,privateBytes,workingBytes,handles,cpuMs}
  }catch{return {status:'unavailable'}}
 }
+import {canRestartMonitor} from '../resident-agent/lock.mjs'
+import {fileURLToPath} from 'node:url'
+
+export function restartIfOrphaned(dir,launch=spawnSync,probe,now=Date.now()){
+ if(!canRestartMonitor(dir,probe,now))return 'skipped'
+ try{
+  const shell=join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe')
+  const file=fileURLToPath(new URL('./recover-resident.ps1',import.meta.url))
+  const result=launch(shell,['-NoProfile','-NonInteractive','-File',file,'-NodePath',process.execPath],
+   {windowsHide:true,encoding:'utf8',timeout:30000,maxBuffer:8192})
+  const status=result.stdout?.trim()
+  return result.status===0 && ['inactive','unmanaged','recent-or-clean','requested'].includes(status)?status:'error'
+ }catch{return 'error'}
+}

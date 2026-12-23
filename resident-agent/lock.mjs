@@ -14,7 +14,7 @@ export function claimMonitor(dir){
 }
 
 // Never signal other processes. PID reuse or an unreadable owner fails closed.
-export function recoverStaleLock(dir,probe=pid=>process.kill(pid,0),expected){
+function inspectStaleLock(dir,probe=pid=>process.kill(pid,0),expected){
  const lock=join(dir,'monitor.pid')
  if(!existsSync(lock)) return false
  const raw=readFileSync(lock,'utf8')
@@ -40,6 +40,22 @@ export function recoverStaleLock(dir,probe=pid=>process.kill(pid,0),expected){
   catch(error){if(error.code!=='ESRCH')return false}
  }
  if(readFileSync(lock,'utf8')!==raw)return false
+ return {lock,starting,staged}
+}
+
+export function canRestartMonitor(dir,probe,now=Date.now()){
+ try{
+  const beat=load(join(dir,'heartbeat.json'),{})
+  if(beat.stopped!==false||!Number.isSafeInteger(beat.at)||now-beat.at<60000||
+     !Number.isSafeInteger(beat.pid)||existsSync(join(dir,'stop')))return false
+  return !!inspectStaleLock(dir,probe,beat.pid)
+ }catch{return false}
+}
+
+export function recoverStaleLock(dir,probe,expected){
+ const stale=inspectStaleLock(dir,probe,expected)
+ if(!stale)return false
+ const {lock,starting,staged}=stale
  unlinkSync(lock)
  if(starting)unlinkSync(staged)
  return true

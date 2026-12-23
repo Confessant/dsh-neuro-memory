@@ -5,7 +5,7 @@ import {readRuns} from './history.mjs'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {randomInt} from 'node:crypto'
-import {sampleResident} from './resources.mjs'
+import {sampleResident,restartIfOrphaned} from './resources.mjs'
 const cwd=fileURLToPath(new URL('../',import.meta.url))
 const state=join(process.env.LOCALAPPDATA,'DSH-Neuro-Stability')
 mkdirSync(state,{recursive:true})
@@ -27,7 +27,9 @@ const total=Number(r.stdout?.match(/^# tests (\d+)/m)?.[1]??0)
 const skipped=Number(r.stdout?.match(/^# skipped (\d+)/m)?.[1]??0)
 const ok=r.status===0&&total>2&&!skipped
 const entry={n,seed,start,ms:Math.round(performance.now()-testStart),files,ok,total,skipped,exit:r.status,reason:r.error?.code,historyDamaged}
-entry.resident=sampleResident(join(process.env.LOCALAPPDATA,'DSH-Neuro-Resident'))
+const residentDir=join(process.env.LOCALAPPDATA,'DSH-Neuro-Resident')
+entry.resident=sampleResident(residentDir)
+if(entry.resident.status==='inactive')entry.recovery=restartIfOrphaned(residentDir)
 runs.push(entry)
 save(log,runs.slice(-504))
 console.log(JSON.stringify(entry))
