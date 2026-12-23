@@ -1,4 +1,5 @@
 import {recoverStaleLock} from './lock.mjs'
+import {watchSchedules} from '../ops/catchup.mjs'
 import {fork} from 'node:child_process'
 import {existsSync,readFileSync} from 'node:fs'
 import {join} from 'node:path'
@@ -15,6 +16,8 @@ const dir=process.env.NEURO_RESIDENT_DIR
 if(!dir || !process.env.NEURO_DATA_DIR)throw Error('Missing resident paths')
 const lock=join(dir,'monitor.pid')
 if(process.argv.length===4)recoverStaleLock(dir)
+const stopWatch=process.argv.length===4 && process.platform==='win32' && process.env.LOCALAPPDATA
+ ? watchSchedules(dir) : null
 let running, stopping=false
 function shutdown(){
  stopping=true
@@ -43,4 +46,5 @@ while(!stopping){
  if(failures>5)throw Error('Restart limit reached')
  await wait(1000 * 2**(failures-1))
 }
+stopWatch?.()
 if(process.connected)process.disconnect()
